@@ -500,6 +500,28 @@ diskutil unmountDisk /dev/diskN
 
 **Entware 安装器下载失败** — 闪存盘仍然可以使用。安装器已作为备用方案嵌入 Docker 镜像中。如果备用方案也失败，路由器会在启用 OPKG 时自行下载 Entware。
 
+### 重启后 Entware SSH 返回 `Connection refused`
+
+如果 Keenetic 网页界面仍然可访问，且启动日志显示 `/opt` 已挂载、`rc.unslung` 已启动，请检查 Dropbear 的 PID 文件。在受影响的 Entware 版本中，`S51dropbear` 会将使用 `/opt/var/run/dropbear.pid` 中 PID 的任何进程视为 Dropbear。重启后，`tsmb-server` 等其他服务可能复用该 PID，导致 `222` 端口未监听。[Entware 问题 #1260](https://github.com/Entware/entware/issues/1260)
+
+登录 Keenetic 网页界面，打开 `/a` 下的 Web CLI，在 **Parse** 选项卡运行下面的命令。它会显示文件中记录的 PID 以及当前使用该 PID 的可执行文件路径。
+
+```text
+exec sh -c "read -r pid </opt/var/run/dropbear.pid && echo pid=$pid && /opt/bin/busybox readlink /proc/$pid/exe"
+```
+
+如果该路径属于其他服务，请运行下面的命令。它会再次检查 PID，将旧文件保留为 `dropbear.pid.stale-<PID>`，然后启动 Dropbear。请使用 `start`。`stop` 和 `restart` 可能会终止其他服务。
+
+```text
+exec sh -c "src=/opt/var/run/dropbear.pid; read -r pid <$src || exit 1; case $pid in ''|*[!0-9]*) exit 1;; esac; exe=$(/opt/bin/busybox readlink /proc/$pid/exe) || exit 1; case $exe in ''|*dropbear*) exit 1;; esac; dst=$src.stale-$pid; [ ! -e $dst ] && [ ! -L $dst ] && /opt/bin/busybox mv $src $dst && /opt/etc/init.d/S51dropbear start"
+```
+
+在电脑上使用路由器的 LAN 地址，确认 SSH 命令返回 `0`。如果 SSH 已进入身份验证阶段并显示 `Permission denied`，请使用与 `root` 已授权公钥对应的私钥。
+
+```bash
+ssh -p 222 root@192.168.1.1 'id -u'
+```
+
 ## 许可证
 
 MIT — 详见 [LICENSE](LICENSE)。

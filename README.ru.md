@@ -503,6 +503,28 @@ diskutil unmountDisk /dev/diskN
 
 **Установщик Entware не скачался** — флешка всё равно готова. Установщик зашит в Docker-образ как fallback. Если и он не сработал — роутер скачает Entware сам при включении OPKG.
 
+### После перезагрузки SSH в Entware возвращает `Connection refused`
+
+Если веб-интерфейс Keenetic доступен, а журнал загрузки показывает, что `/opt` смонтирован и `rc.unslung` запущен, проверьте PID-файл Dropbear. В затронутых версиях Entware скрипт `S51dropbear` принимает за Dropbear любой процесс с PID из `/opt/var/run/dropbear.pid`. После перезагрузки этот PID может достаться другому сервису, например `tsmb-server`, и порт `222` останется закрытым. [Ошибка Entware #1260](https://github.com/Entware/entware/issues/1260)
+
+Войдите в веб-интерфейс Keenetic, откройте Web CLI по пути `/a` и выполните команду ниже на вкладке **Parse**. Она покажет PID из файла и путь к исполняемому файлу текущего процесса.
+
+```text
+exec sh -c "read -r pid </opt/var/run/dropbear.pid && echo pid=$pid && /opt/bin/busybox readlink /proc/$pid/exe"
+```
+
+Если путь принадлежит другому сервису, выполните команду ниже. Она ещё раз проверит PID, сохранит старый файл под именем `dropbear.pid.stale-<PID>` и запустит Dropbear. Используйте `start`. Команды `stop` и `restart` могут завершить чужой процесс.
+
+```text
+exec sh -c "src=/opt/var/run/dropbear.pid; read -r pid <$src || exit 1; case $pid in ''|*[!0-9]*) exit 1;; esac; exe=$(/opt/bin/busybox readlink /proc/$pid/exe) || exit 1; case $exe in ''|*dropbear*) exit 1;; esac; dst=$src.stale-$pid; [ ! -e $dst ] && [ ! -L $dst ] && /opt/bin/busybox mv $src $dst && /opt/etc/init.d/S51dropbear start"
+```
+
+С компьютера подключитесь к LAN-адресу своего роутера и убедитесь, что команда SSH возвращает `0`. Если SSH дошёл до аутентификации и вернул `Permission denied`, укажите приватный ключ, чей публичный ключ уже разрешён для `root`.
+
+```bash
+ssh -p 222 root@192.168.1.1 'id -u'
+```
+
 ## Лицензия
 
 MIT — см. [LICENSE](LICENSE).

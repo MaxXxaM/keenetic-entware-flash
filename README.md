@@ -504,6 +504,28 @@ diskutil unmountDisk /dev/diskN
 
 **Entware installer failed to download** — the drive is still ready. The installer is embedded in the Docker image as a fallback. If that also fails, the router will download Entware itself when OPKG is enabled.
 
+### Entware SSH returns `Connection refused` after a reboot
+
+If the Keenetic web interface responds and the boot log shows `/opt` mounted and `rc.unslung` started, check the Dropbear PID file. On affected Entware versions, `S51dropbear` treats any process with the PID in `/opt/var/run/dropbear.pid` as Dropbear. After a reboot, another service such as `tsmb-server` can reuse that PID, leaving port `222` closed. [Entware issue #1260](https://github.com/Entware/entware/issues/1260)
+
+Open the authenticated Keenetic Web CLI at `/a` and run the command below in the **Parse** tab. It shows the PID from the file and the executable currently using that PID.
+
+```text
+exec sh -c "read -r pid </opt/var/run/dropbear.pid && echo pid=$pid && /opt/bin/busybox readlink /proc/$pid/exe"
+```
+
+If the executable belongs to another service, run the command below. It checks the PID again, saves the old file as `dropbear.pid.stale-<PID>`, and starts Dropbear. Use `start` only. `stop` and `restart` can terminate the other service.
+
+```text
+exec sh -c "src=/opt/var/run/dropbear.pid; read -r pid <$src || exit 1; case $pid in ''|*[!0-9]*) exit 1;; esac; exe=$(/opt/bin/busybox readlink /proc/$pid/exe) || exit 1; case $exe in ''|*dropbear*) exit 1;; esac; dst=$src.stale-$pid; [ ! -e $dst ] && [ ! -L $dst ] && /opt/bin/busybox mv $src $dst && /opt/etc/init.d/S51dropbear start"
+```
+
+From your computer, use the router's LAN address and confirm that the SSH command returns `0`. If SSH reaches authentication and returns `Permission denied`, try the private key that corresponds to a public key already authorized for `root`.
+
+```bash
+ssh -p 222 root@192.168.1.1 'id -u'
+```
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
